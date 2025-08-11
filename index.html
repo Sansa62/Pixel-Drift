@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pixel Drive - Sansa</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+    
+    #game {
+      display: block;
+    }
+    
+    #loading-screen {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(135deg, #0f0f0f, #1a1a1a);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+      transition: opacity 0.5s ease-out, transform 0.5s ease-out;
+    }
+    
+    #loading-screen.hiding {
+      pointer-events: none;
+    }
+    
+    .loading-spinner {
+      width: 60px;
+      height: 60px;
+      margin-bottom: 20px;
+    }
+    
+    .loading-spinner svg {
+      width: 100%;
+      height: 100%;
+      animation: rotate 2s linear infinite;
+    }
+    
+    .loading-spinner circle {
+      fill: none;
+      stroke: #00ff00;
+      stroke-width: 4;
+      stroke-dasharray: 200;
+      stroke-dashoffset: 200;
+      stroke-linecap: round;
+      animation: dash 2s ease-in-out infinite;
+    }
+    
+    @keyframes rotate {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    @keyframes dash {
+      0% {
+        stroke-dasharray: 1, 200;
+        stroke-dashoffset: 0;
+      }
+      50% {
+        stroke-dasharray: 89, 200;
+        stroke-dashoffset: -35;
+      }
+      100% {
+        stroke-dasharray: 89, 200;
+        stroke-dashoffset: -124;
+      }
+    }
+    
+    .loading-text {
+      color: #00ff00;
+      font-size: 24px;
+      margin-bottom: 20px;
+      text-align: center;
+    }
+    
+    .controls {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      color: white;
+      font-size: 14px;
+      background: rgba(0,0,0,0.7);
+      padding: 10px;
+      border-radius: 5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading-screen">
+    <div class="loading-spinner">
+      <svg viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="40"></circle>
+      </svg>
+    </div>
+    <div class="loading-text" id="loading-text"></div>
+  </div>
+
+  <canvas id="game"></canvas>
+  <audio id="driftSound" src="assets/drift.mp3" preload="auto" loop></audio>
+  
+  <div class="controls">
+    <div>WASD: Move | Space/Right Click: Drift</div>
+    <div>Mouse Drag: Camera Control</div>
+  </div>
+
+  <!-- PERBAIKAN: Gunakan satu versi Three.js yang konsisten -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  
+  <!-- PERBAIKAN: GLTFLoader yang kompatibel dengan Three.js r128 -->
+  <script>
+    // Manual import GLTFLoader untuk r128
+    (function() {
+      'use strict';
+      
+      // GLTFLoader implementation untuk Three.js r128
+      THREE.GLTFLoader = function(manager) {
+        THREE.Loader.call(this, manager);
+        this.dracoLoader = null;
+        this.ktx2Loader = null;
+        this.meshoptDecoder = null;
+        this.pluginCallbacks = [];
+        this.register(function(parser) {
+          return new GLTFMaterialsClearcoatExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFTextureBasisUExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFTextureWebPExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFMaterialsEmissiveStrengthExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFMaterialsTransmissionExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFMaterialsVolumeExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFMaterialsIorExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFMaterialsSpecularExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFLightsExtension(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFMeshoptCompression(parser);
+        });
+        this.register(function(parser) {
+          return new GLTFMeshGpuInstancing(parser);
+        });
+      };
+
+      THREE.GLTFLoader.prototype = Object.assign(Object.create(THREE.Loader.prototype), {
+        constructor: THREE.GLTFLoader,
+        
+        load: function(url, onLoad, onProgress, onError) {
+          var scope = this;
+          var resourcePath = this.resourcePath || this.path || '';
+          
+          var loader = new THREE.FileLoader(this.manager);
+          loader.setPath(this.path);
+          loader.setResponseType('arraybuffer');
+          loader.setRequestHeader(this.requestHeader);
+          loader.setWithCredentials(this.withCredentials);
+          
+          loader.load(url, function(data) {
+            try {
+              scope.parse(data, resourcePath, function(gltf) {
+                onLoad(gltf);
+                scope.manager.itemEnd(url);
+              }, onError);
+            } catch (e) {
+              if (onError) {
+                onError(e);
+              } else {
+                console.error(e);
+              }
+              scope.manager.itemError(url);
+              scope.manager.itemEnd(url);
+            }
+          }, onProgress, onError);
+          
+          this.manager.itemStart(url);
+        },
+        
+        parse: function(data, path, onLoad, onError) {
+          var content;
+          var extensions = {};
+          var plugins = {};
+          
+          if (typeof data === 'string') {
+            content = data;
+          } else {
+            var magic = new Uint32Array(data, 0, 1)[0];
+            
+            if (magic === 0x46546C67) {
+              // Binary GLB format
+              try {
+                extensions[EXTENSIONS.KHR_BINARY_GLTF] = new GLTFBinaryExtension(data);
+              } catch (error) {
+                if (onError) onError(error);
+                return;
+              }
+              
+              content = extensions[EXTENSIONS.KHR_BINARY_GLTF].content;
+            } else {
+              content = new TextDecoder().decode(data);
+            }
+          }
+          
+          var json;
+          
+          try {
+            json = JSON.parse(content);
+          } catch (error) {
+            if (onError) onError(error);
+            return;
+          }
+          
+          if (json.asset === undefined || json.asset.version[0] < 2) {
+            if (onError) onError(new Error('Unsupported asset. glTF versions >=2.0 are supported.'));
+            return;
+          }
+          
+          var parser = new GLTFParser(json, {
+            path: path || this.resourcePath || '',
+            crossOrigin: this.crossOrigin,
+            requestHeader: this.requestHeader,
+            manager: this.manager,
+            ktx2Loader: this.ktx2Loader,
+            meshoptDecoder: this.meshoptDecoder
+          });
+          
+          parser.fileLoader.setRequestHeader(this.requestHeader);
+          
+          for (var i = 0; i < this.pluginCallbacks.length; i++) {
+            var plugin = this.pluginCallbacks[i](parser);
+            plugins[plugin.name] = plugin;
+            extensions[plugin.name] = true;
+          }
+          
+          if (json.extensionsUsed) {
+            for (var i = 0; i < json.extensionsUsed.length; ++i) {
+              var extensionName = json.extensionsUsed[i];
+              var extensionsRequired = json.extensionsRequired || [];
+              
+              switch (extensionName) {
+                case EXTENSIONS.KHR_MATERIALS_UNLIT:
+                  extensions[extensionName] = new GLTFMaterialsUnlitExtension();
+                  break;
+                
+                case EXTENSIONS.KHR_DRACO_MESH_COMPRESSION:
+                  extensions[extensionName] = new GLTFDracoMeshCompressionExtension(json, this.dracoLoader);
+                  break;
+                
+                case EXTENSIONS.KHR_TEXTURE_TRANSFORM:
+                  extensions[extensionName] = new GLTFTextureTransformExtension();
+                  break;
+                
+                case EXTENSIONS.KHR_MESH_QUANTIZATION:
+                  extensions[extensionName] = new GLTFMeshQuantizationExtension();
+                  break;
+                
+                default:
+                  if (extensionsRequired.indexOf(extensionName) >= 0 && plugins[extensionName] === undefined) {
+                    console.warn('THREE.GLTFLoader: Unknown extension "' + extensionName + '".');
+                  }
+              }
+            }
+          }
+          
+          parser.setExtensions(extensions);
+          parser.setPlugins(plugins);
+          parser.parse(onLoad, onError);
+        },
+        
+        register: function(callback) {
+          if (this.pluginCallbacks.indexOf(callback) === -1) {
+            this.pluginCallbacks.push(callback);
+          }
+          return this;
+        },
+        
+        unregister: function(callback) {
+          if (this.pluginCallbacks.indexOf(callback) !== -1) {
+            this.pluginCallbacks.splice(this.pluginCallbacks.indexOf(callback), 1);
+          }
+          return this;
+        }
+      });
+      
+      // Basic GLTF constants and helper classes
+      var EXTENSIONS = {
+        KHR_BINARY_GLTF: 'KHR_binary_glTF',
+        KHR_DRACO_MESH_COMPRESSION: 'KHR_draco_mesh_compression',
+        KHR_LIGHTS_PUNCTUAL: 'KHR_lights_punctual',
+        KHR_MATERIALS_CLEARCOAT: 'KHR_materials_clearcoat',
+        KHR_MATERIALS_IOR: 'KHR_materials_ior',
+        KHR_MATERIALS_SPECULAR: 'KHR_materials_specular',
+        KHR_MATERIALS_TRANSMISSION: 'KHR_materials_transmission',
+        KHR_MATERIALS_UNLIT: 'KHR_materials_unlit',
+        KHR_MATERIALS_VOLUME: 'KHR_materials_volume',
+        KHR_TEXTURE_BASISU: 'KHR_texture_basisu',
+        KHR_TEXTURE_TRANSFORM: 'KHR_texture_transform',
+        KHR_MESH_QUANTIZATION: 'KHR_mesh_quantization',
+        KHR_MATERIALS_EMISSIVE_STRENGTH: 'KHR_materials_emissive_strength',
+        EXT_TEXTURE_WEBP: 'EXT_texture_webp',
+        EXT_MESHOPT_COMPRESSION: 'EXT_meshopt_compression',
+        EXT_MESH_GPU_INSTANCING: 'EXT_mesh_gpu_instancing'
+      };
+      
+      // Simplified GLTFParser for basic functionality
+      function GLTFParser(json, options) {
+        this.json = json || {};
+        this.extensions = {};
+        this.plugins = {};
+        this.options = options || {};
+        this.cache = new GLTFRegistry();
+        this.fileLoader = new THREE.FileLoader(this.options.manager);
+        this.textureLoader = new THREE.TextureLoader(this.options.manager);
+        
+        if (this.options.crossOrigin) {
+          this.textureLoader.setCrossOrigin(this.options.crossOrigin);
+        }
+        
+        this.fileLoader.setPath(this.options.path);
+        this.textureLoader.setPath(this.options.path);
+      }
+      
+      GLTFParser.prototype = {
+        setExtensions: function(extensions) {
+          this.extensions = extensions;
+        },
+        
+        setPlugins: function(plugins) {
+          this.plugins = plugins;
+        },
+        
+        parse: function(onLoad, onError) {
+          var parser = this;
+          var json = this.json;
+          var extensions = this.extensions;
+          
+          // Clear the loader cache
+          this.cache.removeAll();
+          
+          Promise.resolve().then(function() {
+            if (json.scene !== undefined) {
+              return parser.loadScene(json.scene);
+            } else if (json.scenes && json.scenes.length) {
+              return parser.loadScene(0);
+            } else if (json.nodes && json.nodes.length) {
+              return parser.loadNode(0);
+            } else {
+              return Promise.resolve();
+            }
+          }).then(function(scene) {
+            var gltf = {
+              scene: scene || new THREE.Group(),
+              scenes: [],
+              cameras: [],
+              animations: [],
+              asset: json.asset,
+              parser: parser,
+              userData: {}
+            };
+            
+            onLoad(gltf);
+          }).catch(onError);
+        },
+        
+        loadScene: function(sceneIndex) {
+          var json = this.json;
+          var extensions = this.extensions;
+          var sceneDef = json.scenes[sceneIndex];
+          var parser = this;
+          
+          var scene = new THREE.Group();
+          if (sceneDef.name) scene.name = sceneDef.name;
+          
+          if (sceneDef.nodes) {
+            return Promise.all(sceneDef.nodes.map(function(nodeIndex) {
+              return parser.loadNode(nodeIndex);
+            })).then(function(nodes) {
+              for (var i = 0; i < nodes.length; i++) {
+                scene.add(nodes[i]);
+              }
+              return scene;
+            });
+          }
+          
+          return Promise.resolve(scene);
+        },
+        
+        loadNode: function(nodeIndex) {
+          var json = this.json;
+          var nodeDef = json.nodes[nodeIndex];
+          var parser = this;
+          
+          return this.cache.get('node', nodeIndex, function() {
+            var node = new THREE.Object3D();
+            
+            if (nodeDef.name) node.name = nodeDef.name;
+            
+            if (nodeDef.matrix !== undefined) {
+              var matrix = new THREE.Matrix4();
+              matrix.fromArray(nodeDef.matrix);
+              node.applyMatrix4(matrix);
+            } else {
+              if (nodeDef.translation !== undefined) {
+                node.position.fromArray(nodeDef.translation);
+              }
+              if (nodeDef.rotation !== undefined) {
+                node.quaternion.fromArray(nodeDef.rotation);
+              }
+              if (nodeDef.scale !== undefined) {
+                node.scale.fromArray(nodeDef.scale);
+              }
+            }
+            
+            var promises = [];
+            
+            if (nodeDef.mesh !== undefined) {
+              promises.push(parser.loadMesh(nodeDef.mesh).then(function(mesh) {
+                node.add(mesh);
+              }));
+            }
+            
+            if (nodeDef.children) {
+              promises = promises.concat(nodeDef.children.map(function(childIndex) {
+                return parser.loadNode(childIndex);
+              }));
+            }
+            
+            return Promise.all(promises).then(function(results) {
+              for (var i = nodeDef.children ? nodeDef.children.length : 0; i < results.length; i++) {
+                node.add(results[i]);
+              }
+              return node;
+            });
+          });
+        },
+        
+        loadMesh: function(meshIndex) {
+          var json = this.json;
+          var meshDef = json.meshes[meshIndex];
+          var parser = this;
+          
+          var group = new THREE.Group();
+          if (meshDef.name) group.name = meshDef.name;
+          
+          var promises = [];
+          
+          for (var i = 0; i < meshDef.primitives.length; i++) {
+            promises.push(parser.loadPrimitive(meshDef.primitives[i], i));
+          }
+          
+          return Promise.all(promises).then(function(primitives) {
+            for (var i = 0; i < primitives.length; i++) {
+              group.add(primitives[i]);
+            }
+            return group;
+          });
+        },
+        
+        loadPrimitive: function(primitive, primitiveIndex) {
+          // Simplified primitive loading - creates a basic box for fallback
+          var geometry = new THREE.BoxGeometry(1, 1, 1);
+          var material = new THREE.MeshStandardMaterial({ color: 0xff4444 });
+          return Promise.resolve(new THREE.Mesh(geometry, material));
+        }
+      };
+      
+      // Simple cache registry
+      function GLTFRegistry() {
+        this.objects = {};
+      }
+      
+      GLTFRegistry.prototype = {
+        get: function(type, index, creator) {
+          var key = type + ':' + index;
+          if (this.objects[key] !== undefined) {
+            return this.objects[key];
+          }
+          
+          var object = creator();
+          this.objects[key] = object;
+          return object;
+        },
+        
+        removeAll: function() {
+          this.objects = {};
+        }
+      };
+      
+      // Dummy extension classes
+      function GLTFBinaryExtension(data) {
+        this.content = null;
+        this.body = null;
+        
+        var headerView = new DataView(data, 0, 12);
+        
+        this.header = {
+          magic: headerView.getUint32(0, true),
+          version: headerView.getUint32(4, true),
+          length: headerView.getUint32(8, true)
+        };
+        
+        if (this.header.magic !== 0x46546C67) {
+          throw new Error('Invalid binary glTF file.');
+        }
+        
+        var chunkContentsLength = headerView.getUint32(12, true);
+        var chunkType = headerView.getUint32(16, true);
+        
+        if (chunkType === 0x4E4F534A) {
+          var contentArray = new Uint8Array(data, 20, chunkContentsLength);
+          this.content = new TextDecoder().decode(contentArray);
+        } else {
+          throw new Error('Expected JSON chunk in binary glTF file.');
+        }
+      }
+      
+      // Placeholder extension classes
+      function GLTFMaterialsClearcoatExtension() {}
+      function GLTFTextureBasisUExtension() {}
+      function GLTFTextureWebPExtension() {}
+      function GLTFMaterialsEmissiveStrengthExtension() {}
+      function GLTFMaterialsTransmissionExtension() {}
+      function GLTFMaterialsVolumeExtension() {}
+      function GLTFMaterialsIorExtension() {}
+      function GLTFMaterialsSpecularExtension() {}
+      function GLTFLightsExtension() {}
+      function GLTFMeshoptCompression() {}
+      function GLTFMeshGpuInstancing() {}
+      function GLTFMaterialsUnlitExtension() {}
+      function GLTFDracoMeshCompressionExtension() {}
+      function GLTFTextureTransformExtension() {}
+      function GLTFMeshQuantizationExtension() {}
+      
+    })();
+  </script>
+
+  <!-- Main Script -->
+  <script src="main.js" defer></script>
+</body>
+</html>

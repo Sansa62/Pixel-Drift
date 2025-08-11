@@ -1,0 +1,79 @@
+#loading-screen {
+  position: fixed;
+  z-index: 9999;
+  width: 100vw;
+  height: 100vh;
+  background: linear-gradient(145deg, #0a0a0a, #111);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Courier New', monospace;
+  color: #0ff;
+  transition: opacity 0.5s ease, transform 1s ease;
+}
+
+.loading-spinner svg {
+  width: 100px;
+  height: 100px;
+  animation: rotateRing 2s linear infinite;
+}
+
+.loading-spinner circle {
+  fill: none;
+  stroke: #0ff;
+  stroke-width: 4;
+  stroke-dasharray: 190;
+  stroke-dashoffset: 60;
+  stroke-linecap: round;
+  animation: dashSpin 1.5s ease-in-out infinite;
+  filter: drop-shadow(0 0 8px #0ff);
+}
+
+@keyframes rotateRing {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes dashSpin {
+  0% { stroke-dashoffset: 190; }
+  50% { stroke-dashoffset: 60; }
+  100% { stroke-dashoffset: 190; }
+}
+
+.loading-text {
+  margin-top: 20px;
+  font-size: 18px;
+  letter-spacing: 1.5px;
+  white-space: pre;
+  overflow: hidden;
+  border-right: 2px solid #0ff;
+  animation: blink 1s step-end infinite;
+}
+
+@keyframes blink {
+  50% { border-color: transparent; }
+}
+
+body, html {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #222;
+}
+canvas#game {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+#driftScore {
+  position: absolute;
+  top: 15px;
+  left: 15px;
+  color: white;
+  font-size: 1.2em;
+  font-family: monospace;
+  background: rgba(0,0,0,0.4);
+  padding: 6px 12px;
+  border-radius: 8px;
+}
